@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HEAP RUNNER — learn Go pointers by playing</title>
+<meta name="description" content="A browser game written in real Go (compiled to WebAssembly) that teaches pointers and references. Carry copies, carry pointers, and watch memory change on a canvas.">
+<meta property="og:title" content="HEAP RUNNER — learn Go pointers by playing">
+<meta property="og:description" content="A canvas game written in real Go, compiled to WebAssembly. Learn pointers & references by playing.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>HEAP&nbsp;RUNNER <span class="sub">· a Go memory courier</span></h1>
+    <p class="motto">THE CANVAS NEVER LIES — if the picture and the code disagree, the code is the bug.</p>
+  </header>
+
+  <main>
+    <div class="stage">
+      <canvas id="game" width="720" height="640">Your browser needs canvas support.</canvas>
+    </div>
+    <aside id="codepanel" class="panel">
+      <div class="loading">Compiling the Go runtime to WebAssembly…</div>
+    </aside>
+  </main>
+
+  <footer>
+    <div class="keys">
+      <b>WASD / arrows</b> move ·
+      <b>J</b> grab a copy ·
+      <b>Shift+J</b> grab a pointer ·
+      <b>K</b> slam / run ·
+      <b>L</b> dereference ·
+      <b>Q</b> drop ·
+      <b>R</b> reset room ·
+      <b>N</b> next ·
+      <b>P</b> previous
+    </div>
+    <div class="tag">
+      Level 1 — pointers &amp; references. Real Go, compiled to WASM. Level 2 (goroutines) coming soon.
+      &nbsp;·&nbsp; <a href="https://github.com/nickciolpan/heap-runner">source on GitHub</a>
+    </div>
+  </footer>
+
+  <script src="wasm_exec.js"></script>
+  <script>
+    async function boot() {
+      const go = new Go();
+      let result;
+      try {
+        // fast path: needs the server to send Content-Type: application/wasm
+        result = await WebAssembly.instantiateStreaming(fetch("main.wasm"), go.importObject);
+      } catch (e) {
+        // fallback: works regardless of MIME type
+        const bytes = await (await fetch("main.wasm")).arrayBuffer();
+        result = await WebAssembly.instantiate(bytes, go.importObject);
+      }
+      go.run(result.instance);
+    }
+    boot().catch((err) => {
+      document.getElementById("codepanel").innerHTML =
+        '<div class="loading" style="color:#f85149">Failed to load WASM: ' + err +
+        '<br><br>If you opened this as a file, serve it over HTTP instead.</div>';
+      console.error(err);
+    });
+    window.addEventListener("load", () => window.focus());
+  </script>
+</body>
+</html>

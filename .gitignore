@@ -1,0 +1,8 @@
+.DS_Store
+*.swp
+*.swo
+.idea/
+.vscode/
+
+# The built WASM lives in docs/ and IS committed (GitHub Pages serves it).
+# Do not ignore docs/main.wasm.
