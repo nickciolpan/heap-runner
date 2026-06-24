@@ -458,9 +458,9 @@ func roomRace() *room {
 		hint:    "Press K on the counter to launch 4 workers ×10. no-lock & write-only lose updates; only the FULL lock hits 40.",
 	}
 	r.enter = func(g *game, r *room) {
-		stop = make(chan struct{})
 		mode = r.pillIdx
 		mu.Lock()
+		stop = make(chan struct{})
 		counter.value = 0
 		counter.tear = 0
 		running = false
@@ -470,6 +470,12 @@ func roomRace() *room {
 	r.setpil = func(g *game, r *room, idx int) {
 		mode = idx
 		mu.Lock()
+		// cancel any in-flight run so it stops scribbling the counter, then reset
+		if stop != nil {
+			close(stop)
+			stop = make(chan struct{})
+		}
+		running = false
 		counter.value = 0
 		counter.tear = 0
 		hasRun = false
@@ -531,9 +537,11 @@ func roomRace() *room {
 						clk.Unlock()
 					}
 					mu.Lock()
-					counter.value = *cp
-					if m != 2 {
-						counter.tear = 1
+					if st == stop { // ignore writes from a superseded run
+						counter.value = *cp
+						if m != 2 {
+							counter.tear = 1
+						}
 					}
 					mu.Unlock()
 				}
@@ -542,12 +550,14 @@ func roomRace() *room {
 		go func() {
 			wg.Wait()
 			mu.Lock()
-			counter.value = *cp
-			running = false
-			if *cp < target {
-				counter.tear = 1
-			} else {
-				counter.tear = 0
+			if st == stop {
+				counter.value = *cp
+				running = false
+				if *cp < target {
+					counter.tear = 1
+				} else {
+					counter.tear = 0
+				}
 			}
 			mu.Unlock()
 		}()
@@ -613,9 +623,6 @@ func roomWaitGroup() *room {
 	var stop chan struct{}
 	const nWorkers = 4
 	const nJobs = 12
-	var jobs chan int
-	var wg sync.WaitGroup
-	var closeOnce sync.Once
 	remaining := nWorkers
 	processed := 0
 	gateOpen := false
@@ -640,30 +647,40 @@ func roomWaitGroup() *room {
 		processed = 0
 		gateOpen = false
 		mu.Unlock()
-		jobs = make(chan int, nJobs)
-		closeOnce = sync.Once{}
-		wg = sync.WaitGroup{}
-		closeJobs := func() { closeOnce.Do(func() { close(jobs) }) }
+
+		// Per-run primitives. A superseded run's goroutines must only ever touch
+		// their OWN WaitGroup/channel — otherwise a stale worker's wg.Done()
+		// panics the next run's WaitGroup ("negative counter") and a stale feeder
+		// sends on a closed channel. The `st == stop` guard then keeps any stale
+		// goroutine from writing the new run's display/gate state.
+		myJobs := make(chan int, nJobs)
+		myWG := &sync.WaitGroup{}
+		var once sync.Once
+		closeJobs := func() { once.Do(func() { close(myJobs) }) }
+		myDoClose := doClose
 
 		for w := 0; w < nWorkers; w++ {
-			wg.Add(1)
+			myWG.Add(1)
 			go func() {
 				defer func() {
-					wg.Done()
+					myWG.Done()
 					mu.Lock()
-					remaining--
+					if st == stop {
+						remaining--
+					}
 					mu.Unlock()
 				}()
 				for {
 					select {
-					case j, ok := <-jobs:
+					case _, ok := <-myJobs:
 						if !ok {
-							return // channel closed and drained: range/loop ends
+							return // channel closed and drained: range ends
 						}
-						_ = j
 						time.Sleep(120 * time.Millisecond)
 						mu.Lock()
-						processed++
+						if st == stop {
+							processed++
+						}
 						mu.Unlock()
 					case <-st:
 						return
@@ -675,23 +692,25 @@ func roomWaitGroup() *room {
 		go func() {
 			for j := 0; j < nJobs; j++ {
 				select {
-				case jobs <- j:
+				case myJobs <- j:
 				case <-st:
 					return
 				}
 			}
-			if doClose {
+			if myDoClose {
 				closeJobs()
 			}
 		}()
-		// coordinator: opens the gate when the WaitGroup turnstile hits zero
+		// coordinator: opens the gate when THIS run's WaitGroup turnstile hits zero
 		go func() {
-			wg.Wait()
+			myWG.Wait()
 			mu.Lock()
-			gateOpen = true
+			if st == stop {
+				gateOpen = true
+			}
 			mu.Unlock()
 		}()
-		// ensure teardown releases everyone even if jobs was never closed
+		// teardown: release everyone even if jobs was never closed
 		go func() {
 			<-st
 			closeJobs()

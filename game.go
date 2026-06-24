@@ -146,9 +146,8 @@ type game struct {
 	raf    js.Func
 }
 
-// enableLevel2 gates the goroutine level. It is built and ready (see PLAN.md)
-// but parked until Level 1 has been play-tested. Flip to true to ship Level 2.
-const enableLevel2 = false
+// enableLevel2 gates the goroutine level (see PLAN.md).
+const enableLevel2 = true
 
 func newGame(cv *canvas, in *input, panel js.Value) *game {
 	g := &game{cv: cv, in: in, panel: panel}

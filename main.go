@@ -2,7 +2,10 @@
 
 package main
 
-import "syscall/js"
+import (
+	"strconv"
+	"syscall/js"
+)
 
 func main() {
 	doc := js.Global().Get("document")
@@ -14,6 +17,17 @@ func main() {
 	in.attach()
 	g := newGame(cv, in, panelEl)
 
+	// Optional ?room=N deep-link (handy for testing a specific room directly).
+	startRoom := 0
+	if params := js.Global().Get("URLSearchParams"); params.Truthy() {
+		q := params.New(js.Global().Get("location").Get("search"))
+		if rv := q.Call("get", "room"); rv.Truthy() {
+			if n, err := strconv.Atoi(rv.String()); err == nil {
+				startRoom = n
+			}
+		}
+	}
+
 	// The code-panel <select> calls window.golearnPill(idx) on change.
 	js.Global().Set("golearnPill", js.FuncOf(func(this js.Value, args []js.Value) any {
 		if len(args) > 0 {
@@ -22,7 +36,10 @@ func main() {
 		return nil
 	}))
 
-	g.start()
+	g.start() // enter room 0 cleanly
+	if startRoom != 0 {
+		g.enterRoom(startRoom) // then jump (leaves room 0 properly)
+	}
 
 	var raf js.Func
 	raf = js.FuncOf(func(this js.Value, args []js.Value) any {

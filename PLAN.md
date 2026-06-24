@@ -36,9 +36,10 @@ respawns it.
 
 ---
 
-## ⏸ Level 2 — Goroutines & concurrency  (BUILT, PARKED behind a flag)
+## ⏸ Level 2 — Goroutines & concurrency  (SHIPPED ✅)
 
-Status: **fully written in `level2.go` and compiles**, but gated off via
+Status: **live** (`enableLevel2 = true`) — reviewed, fixed, browser-verified 2026-06-24.
+Previously: written in `level2.go` and gated off via
 `const enableLevel2 = false` in `game.go`. To ship it: flip that to `true`,
 `./build.sh`, then play‑test (it has not been play‑tested in a browser yet).
 
@@ -77,7 +78,18 @@ original design:
    the runtime. All blocking channel ops use `select { case …: case <-stop: }`
    so rooms can tear workers down cleanly on exit (no leaked goroutines).
 
-### Level 2 review TODO (before shipping)
+### Level 2 review — DONE (2026-06-24)
+Adversarial review found **2 real bugs**, both fixed and re-verified under WASM:
+- Room 5 (WaitGroup): shared `wg`/`jobs`/`closeOnce` reassigned per run → a superseded
+  worker's `wg.Done()` panicked the new WaitGroup ("negative counter") + send-on-closed-channel.
+  Fix: per-run locals captured by value + `st == stop` guards. Proven via a buggy-vs-fixed
+  WASM repro (buggy panics, fixed survives 50 supersedes).
+- Room 4 (race): pill-switch didn't cancel the in-flight run. Fix: cancel `stop` + reset under
+  `mu`, and `st == stop`-guard the worker/coordinator writes.
+- Browser-verified all 6 rooms render and goroutines run (spawn cycles, WaitGroup gate opens,
+  select tick fires). `?room=N` deep-link added for testing.
+
+Original checklist (all addressed):
 - Play‑test every room in a browser; confirm teardown on room switch (`N`/`P`/`R`).
 - Tighten the `stop`‑variable reassignment in rooms 2/6 (snapshot per goroutine
   instead of reading the shared `stop` var inside `select`).

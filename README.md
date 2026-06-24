@@ -32,12 +32,23 @@ obeys it.
 `WASD`/arrows move · `J` grab a copy · `Shift+J` grab a pointer · `K` slam / run ·
 `L` dereference · `Q` drop · `R` reset room · `N` next · `P` previous.
 
-## Level 2 — Goroutines (coming soon)
+## Level 2 — Goroutines
 
-Built and compiling, currently parked behind a flag (`enableLevel2` in `game.go`).
-It uses **real** goroutines, channels, `sync.Mutex`, `sync.WaitGroup` and `select`,
-including a data‑race room where removing the mutex visibly loses updates. See
-[`PLAN.md`](PLAN.md) for the design and status.
+Six rooms using **real** goroutines, channels, `sync.Mutex`, `sync.WaitGroup` and `select`.
+
+| Room | What it teaches |
+|------|-----------------|
+| 1 · Spawn | `go worker()` launches a real, concurrent goroutine — watch N run at once |
+| 2 · Unbuffered handshake | an unbuffered send blocks until a receiver meets it (a rendezvous) |
+| 3 · Buffered channel | `make(chan int, 4)` lets sends through until the buffer is full |
+| 4 · The Race ⭐ | unsynchronised read‑modify‑write loses updates; only a mutex around the **whole** thing reaches 40 |
+| 5 · Worker pool + WaitGroup | workers `range` a channel — **close it** so range ends and the WaitGroup hits zero |
+| 6 · Select + deadlock | `select` picks randomly among ready cases; all‑parked = deadlock — trigger one, then recover |
+
+> Note on honesty: Go WASM is single‑threaded (cooperative scheduling), so the race in Room 4
+> is *deterministic* — it loses the **same** updates every run. That's still a real lost‑update
+> bug; the game says so rather than faking nondeterminism. (On native multicore you'd get a
+> different wrong number each run.)
 
 ---
 
